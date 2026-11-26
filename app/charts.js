@@ -1,60 +1,141 @@
-// Hearth Ledger — chart builders and money formatting.
-// Charts are plain inline SVG drawn from the numbers, so the site needs no
-// chart library and no network request.
-
-export function money(amount) {
-  const n = Number(amount) || 0;
-  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Hearth Ledger — grafik kanvas tanpa library: donat dan batang.
+export function setupCanvas(canvas, cssWidth, cssHeight) {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.round(cssWidth * ratio);
+  canvas.height = Math.round(cssHeight * ratio);
+  canvas.style.width = cssWidth + "px";
+  canvas.style.height = cssHeight + "px";
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  return ctx;
 }
 
-export function moneyShort(amount) {
-  const n = Number(amount) || 0;
-  if (Math.abs(n) >= 1000) return "$" + Math.round(n / 100) / 10 + "k";
-  return "$" + Math.round(n);
-}
-
-export function pct(part, whole) {
-  if (!whole) return 0;
-  return Math.round((part / whole) * 100);
-}
-
-// A donut chart of category shares. Returns an SVG string with a hole in the
-// middle that shows the total in the centre.
-export function donutChart(slices, total, size = 190) {
-  const radius = size / 2;
-  const thickness = 30;
-  const r = radius - thickness / 2;
-  const cx = radius;
-  const cy = radius;
-  let offset = 0;
-  let arcs = "";
-  for (const slice of slices) {
-    const share = total > 0 ? slice.value / total : 0;
-    const length = share * 2 * Math.PI * r;
-    const gap = share > 0 ? 2 : 0;
-    arcs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${slice.color}" stroke-width="${thickness}" stroke-dasharray="${Math.max(length - gap, 0)} ${2 * Math.PI * r}" stroke-dashoffset="${-offset}" />`;
-    offset += length;
+export function drawDonut(canvas, slices, centerLabel, centerValue) {
+  const width = canvas.clientWidth || 320;
+  const height = canvas.clientHeight || 260;
+  const ctx = setupCanvas(canvas, width, height);
+  const cx = width / 2;
+  const cy = height / 2;
+  const outer = Math.min(width, height) / 2 - 14;
+  const inner = outer * 0.62;
+  const total = slices.reduce((s, x) => s + Math.max(0, x.value), 0);
+  ctx.clearRect(0, 0, width, height);
+  if (total <= 0) {
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "600 14px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Belum ada data", cx, cy);
+    return;
   }
-  const centre = `<text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="15" font-weight="700" fill="#0c3a1f" font-family="Georgia, serif">${moneyShort(total)}</text>`
-    + `<text x="${cx}" y="${cy + 16}" text-anchor="middle" font-size="11" fill="#5b6b62">spent</text>`;
-  return `<svg class="donut" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="Spending breakdown donut chart">${arcs}${centre}</svg>`;
+  let angle = -Math.PI / 2;
+  for (const slice of slices) {
+    const frac = Math.max(0, slice.value) / total;
+    const sweep = frac * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, outer, angle, angle + sweep);
+    ctx.closePath();
+    ctx.fillStyle = slice.color;
+    ctx.fill();
+    angle += sweep;
+  }
+  // Lubang tengah.
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath();
+  ctx.arc(cx, cy, inner, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#1e293b";
+  ctx.font = "700 20px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(centerValue, cx, cy - 10);
+  ctx.fillStyle = "#64748b";
+  ctx.font = "500 12px system-ui, sans-serif";
+  ctx.fillText(centerLabel, cx, cy + 12);
 }
 
-// A vertical bar chart. Each entry: { label, value, color, note }.
-// Values are scaled to the tallest bar; zero values still get a 3px stub.
-export function barChart(entries, height = 170) {
-  const max = Math.max(...entries.map((e) => e.value), 1);
-  const cols = entries.map((e) => {
-    const h = Math.max(Math.round((e.value / max) * (height - 34)), 3);
-    return `<div class="bar-col"><span class="bar-value">${moneyShort(e.value)}</span>`
-      + `<div class="bar" style="height:${h}px;background:${e.color}"></div>`
-      + `<span class="bar-label">${e.label}</span></div>`;
-  }).join("");
-  return `<div class="bars" style="height:${height}px">${cols}</div>`;
+export function drawBars(canvas, rows, opts) {
+  const options = opts || {};
+  const width = canvas.clientWidth || 640;
+  const height = canvas.clientHeight || 280;
+  const ctx = setupCanvas(canvas, width, height);
+  ctx.clearRect(0, 0, width, height);
+  const padLeft = 78;
+  const padRight = 12;
+  const padTop = 14;
+  const padBottom = 30;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+  const max = Math.max.apply(null, rows.map((r) => Math.max(r.a, r.b || 0)).concat([1]));
+  const niceMax = Math.ceil(max / 5000000) * 5000000;
+  // Garis grid + label sumbu.
+  ctx.strokeStyle = "#e2e8f0";
+  ctx.fillStyle = "#64748b";
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  const steps = 4;
+  for (let i = 0; i <= steps; i++) {
+    const y = padTop + plotH - (plotH * i) / steps;
+    ctx.beginPath();
+    ctx.moveTo(padLeft, y);
+    ctx.lineTo(width - padRight, y);
+    ctx.stroke();
+    const val = (niceMax * i) / steps;
+    ctx.fillText(val >= 1000000 ? "Rp " + (val / 1000000) + " jt" : "Rp " + Math.round(val / 1000) + " rb", padLeft - 8, y);
+  }
+  const slot = plotW / rows.length;
+  const barW = Math.min(26, slot * 0.32);
+  rows.forEach((row, i) => {
+    const cx = padLeft + slot * i + slot / 2;
+    const hA = (plotH * row.a) / niceMax;
+    const hB = (plotH * (row.b || 0)) / niceMax;
+    ctx.fillStyle = options.colorA || "#2f7d5b";
+    ctx.fillRect(cx - barW - 3, padTop + plotH - hA, barW, hA);
+    if (row.b !== undefined && row.b !== null) {
+      ctx.fillStyle = options.colorB || "#d99a2b";
+      ctx.fillRect(cx + 3, padTop + plotH - hB, barW, hB);
+    }
+    ctx.fillStyle = "#334155";
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(row.label, cx, padTop + plotH + 8);
+  });
 }
 
-// A simple horizontal progress meter, 0..100, with a colour class.
-export function meter(percentValue, tone = "") {
-  const p = Math.max(0, Math.min(100, percentValue));
-  return `<div class="meter ${tone}" role="img" aria-label="${Math.round(p)} percent"><span style="width:${p}%"></span></div>`;
+export function drawSplitBar(canvas, parts) {
+  const width = canvas.clientWidth || 640;
+  const height = canvas.clientHeight || 28;
+  const ctx = setupCanvas(canvas, width, height);
+  ctx.clearRect(0, 0, width, height);
+  const total = parts.reduce((s, p) => s + Math.max(0, p.value), 0);
+  if (total <= 0) return;
+  let x = 0;
+  parts.forEach((part, i) => {
+    const w = (width * Math.max(0, part.value)) / total;
+    ctx.fillStyle = part.color;
+    const r = 8;
+    ctx.beginPath();
+    if (i === 0) {
+      ctx.moveTo(x + r, 0);
+      ctx.arcTo(x + w, 0, x + w, height, 0);
+      ctx.arcTo(x + w, height, x, height, 0);
+      ctx.arcTo(x, height, x, 0, r);
+      ctx.arcTo(x, 0, x + r, 0, r);
+    } else if (i === parts.length - 1) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + w - r, 0);
+      ctx.arcTo(x + w, 0, x + w, height, r);
+      ctx.lineTo(x + w, height - r);
+      ctx.arcTo(x + w, height, x + w - r, height, r);
+      ctx.lineTo(x, height);
+      ctx.closePath();
+    } else {
+      ctx.rect(x, 0, w, height);
+    }
+    ctx.fill();
+    x += w;
+  });
 }

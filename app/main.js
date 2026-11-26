@@ -1,110 +1,222 @@
-// Hearth Ledger — app entrypoint.
-// Owns the household state (sample data plus the user's edits, kept in
-// localStorage), the hash router, and the render loop. Views live in views.js.
+// Hearth Ledger — router hash, state, dan semua interaksi.
+import { loadState, saveState, resetState, groupTotals, totalIncome } from "./data.js";
+import { renderPage, drawPageCharts } from "./views.js";
 
-import { BILLS, CATEGORIES, GOALS, INCOME_SOURCES, TRANSACTIONS } from "./data.js";
-import {
-  bindBills, bindDashboard, bindExpenses, bindGoals, bindGuide, bindPlanner,
-  renderBills, renderDashboard, renderExpenses, renderGoals, renderGuide, renderPlanner,
-} from "./views.js";
-
-const STORAGE_KEY = "hearth-ledger-v1";
-
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
-function defaultState() {
-  return {
-    income: clone(INCOME_SOURCES),
-    categories: clone(CATEGORIES),
-    transactions: clone(TRANSACTIONS),
-    bills: clone(BILLS),
-    goals: clone(GOALS),
-    monthIndex: 5, // November 2026, the latest month in the data
-    expenseFilter: "all",
-    expenseSearch: "",
-  };
-}
-
-// Load the household's edits from local storage, falling back to the sample
-// data when nothing was saved yet or the saved copy is damaged.
-function loadState() {
-  const state = defaultState();
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return state;
-    const saved = JSON.parse(raw);
-    if (Array.isArray(saved.transactions)) state.transactions = saved.transactions;
-    if (Array.isArray(saved.bills)) state.bills = saved.bills;
-    if (Array.isArray(saved.goals)) state.goals = saved.goals;
-    if (Array.isArray(saved.categories)) state.categories = saved.categories;
-    if (Array.isArray(saved.income)) state.income = saved.income;
-  } catch {
-    // A damaged save is ignored: the sample data stands in.
-  }
-  return state;
-}
-
-const state = loadState();
-
-state.save = function save() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      income: state.income,
-      categories: state.categories,
-      transactions: state.transactions,
-      bills: state.bills,
-      goals: state.goals,
-    }));
-  } catch {
-    // Storage full or unavailable: the page still works for this visit.
-  }
+const ROUTES = {
+  "": "dashboard",
+  dashboard: "dashboard",
+  planner: "planner",
+  expenses: "expenses",
+  goals: "goals",
+  bills: "bills",
+  guide: "guide",
 };
 
-state.resetPlan = function resetPlan() {
-  state.categories = clone(CATEGORIES);
-  state.income = clone(INCOME_SOURCES);
-  state.save();
-};
-
-state.resetAll = function resetAll() {
-  const fresh = defaultState();
-  state.income = fresh.income;
-  state.categories = fresh.categories;
-  state.transactions = fresh.transactions;
-  state.bills = fresh.bills;
-  state.goals = fresh.goals;
-  state.monthIndex = fresh.monthIndex;
-  state.expenseFilter = "all";
-  state.expenseSearch = "";
-  try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-};
-
-const PAGES = {
-  dashboard: { render: renderDashboard, bind: bindDashboard },
-  planner: { render: renderPlanner, bind: bindPlanner },
-  expenses: { render: renderExpenses, bind: bindExpenses },
-  goals: { render: renderGoals, bind: bindGoals },
-  bills: { render: renderBills, bind: bindBills },
-  guide: { render: renderGuide, bind: bindGuide },
-};
+let state = loadState();
+const ui = { filter: "all", query: "" };
+const root = document.getElementById("view");
+const navLinks = Array.prototype.slice.call(document.querySelectorAll("[data-route]"));
 
 function currentRoute() {
-  const hash = window.location.hash.replace(/^#\/?/, "");
-  return PAGES[hash] ? hash : "dashboard";
+  const hash = window.location.hash.replace(/^#\/?/, "").split("?")[0];
+  return ROUTES[hash] || "dashboard";
+}
+
+function markNav(route) {
+  for (const link of navLinks) {
+    if (link.getAttribute("data-route") === route) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+function uid(prefix) {
+  return prefix + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36);
+}
+
+function persist() {
+  saveState(state);
 }
 
 function render() {
   const route = currentRoute();
-  const app = document.getElementById("app");
-  app.innerHTML = PAGES[route].render(state);
-  document.querySelectorAll("[data-nav]").forEach((link) => {
-    link.classList.toggle("active", link.dataset.nav === route);
-  });
+  markNav(route);
+  root.innerHTML = renderPage(route, state, ui);
+  drawPageCharts(route, state);
+  bindPage(route);
   window.scrollTo(0, 0);
-  PAGES[route].bind(state, render);
+}
+
+function bindDashboard() {
+  // Dashboard tidak punya kontrol sendiri selain tautan.
+}
+
+function bindPlanner() {
+  const incomeInputs = root.querySelectorAll("[data-income-id]");
+  incomeInputs.forEach((input) => {
+    input.addEventListener("change", () => {
+      const row = state.income.find((i) => i.id === input.getAttribute("data-income-id"));
+      if (!row) return;
+      row.amount = Math.max(0, Number(input.value) || 0);
+      persist();
+      render();
+    });
+  });
+  const budgetInputs = root.querySelectorAll("[data-category-id]");
+  budgetInputs.forEach((input) => {
+    input.addEventListener("change", () => {
+      const cat = state.categories.find((c) => c.id === input.getAttribute("data-category-id"));
+      if (!cat) return;
+      cat.budget = Math.max(0, Number(input.value) || 0);
+      persist();
+      render();
+    });
+  });
+  const addForm = document.getElementById("addIncomeForm");
+  if (addForm) {
+    addForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const label = addForm.label.value.trim();
+      const amount = Math.max(0, Number(addForm.amount.value) || 0);
+      if (!label || amount <= 0) return;
+      state.income.push({ id: uid("inc"), label, amount });
+      persist();
+      render();
+    });
+  }
+  const resetBtn = document.getElementById("resetBtn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      state = resetState();
+      persist();
+      render();
+    });
+  }
+}
+
+function bindExpenses() {
+  const form = document.getElementById("addTxForm");
+  if (form) {
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const desc = form.desc.value.trim();
+      const amount = Math.max(0, Number(form.amount.value) || 0);
+      const category = form.category.value;
+      const date = form.date.value || "2026-11-26";
+      if (!desc || amount <= 0) return;
+      state.transactions.push({ id: uid("t"), date, desc, category, amount });
+      const cat = state.categories.find((c) => c.id === category);
+      if (cat) cat.spent += amount;
+      persist();
+      render();
+    });
+  }
+  const filterForm = document.getElementById("filterForm");
+  if (filterForm) {
+    filterForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      ui.filter = filterForm.filter.value;
+      ui.query = filterForm.query.value.trim();
+      render();
+    });
+  }
+  root.querySelectorAll("[data-delete-tx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-delete-tx");
+      const idx = state.transactions.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+      const tx = state.transactions[idx];
+      const cat = state.categories.find((c) => c.id === tx.category);
+      if (cat) cat.spent = Math.max(0, cat.spent - tx.amount);
+      state.transactions.splice(idx, 1);
+      persist();
+      render();
+    });
+  });
+}
+
+function bindGoals() {
+  root.querySelectorAll("[data-goal-form]").forEach((form) => {
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const goal = state.goals.find((g) => g.id === form.getAttribute("data-goal-form"));
+      if (!goal) return;
+      const amount = Math.max(0, Number(form.amount.value) || 0);
+      if (amount <= 0) return;
+      goal.saved = Math.min(goal.target, goal.saved + amount);
+      persist();
+      render();
+    });
+  });
+  const addForm = document.getElementById("addGoalForm");
+  if (addForm) {
+    addForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const label = addForm.label.value.trim();
+      const target = Math.max(0, Number(addForm.target.value) || 0);
+      const monthly = Math.max(0, Number(addForm.monthly.value) || 0);
+      const saved = Math.max(0, Number(addForm.saved.value) || 0);
+      if (!label || target <= 0) return;
+      state.goals.push({ id: uid("g"), label, target, saved: Math.min(saved, target), monthly, note: "Tujuan baru keluarga" });
+      persist();
+      render();
+    });
+  }
+  const calcTarget = document.getElementById("calcTarget");
+  const calcSaved = document.getElementById("calcSaved");
+  const calcMonths = document.getElementById("calcMonths");
+  const calcResult = document.getElementById("calcResult");
+  function updateCalc() {
+    if (!calcTarget || !calcMonths || !calcResult) return;
+    const target = Math.max(0, Number(calcTarget.value) || 0);
+    const saved = Math.max(0, Number(calcSaved.value) || 0);
+    const months = Math.max(1, Number(calcMonths.value) || 1);
+    const need = Math.max(0, target - saved);
+    const perMonth = Math.ceil(need / months);
+    calcResult.innerHTML = "Setoran yang dibutuhkan: <strong>Rp " + perMonth.toLocaleString("id-ID") + "/bulan</strong>" +
+      (need === 0 ? " — target sudah tercapai!" : " selama " + months + " bulan.");
+  }
+  [calcTarget, calcSaved, calcMonths].forEach((el) => {
+    if (el) el.addEventListener("input", updateCalc);
+  });
+  updateCalc();
+}
+
+function bindBills() {
+  root.querySelectorAll("[data-toggle-bill]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const bill = state.bills.find((b) => b.id === btn.getAttribute("data-toggle-bill"));
+      if (!bill) return;
+      bill.status = bill.status === "paid" ? "pending" : "paid";
+      persist();
+      render();
+    });
+  });
+  const form = document.getElementById("addBillForm");
+  if (form) {
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const label = form.label.value.trim();
+      const amount = Math.max(0, Number(form.amount.value) || 0);
+      const day = Math.min(31, Math.max(1, Number(form.day.value) || 1));
+      if (!label || amount <= 0) return;
+      state.bills.push({ id: uid("b"), label, amount, day, status: "pending", note: "Tagihan baru" });
+      persist();
+      render();
+    });
+  }
+}
+
+function bindPage(route) {
+  if (route === "planner") bindPlanner();
+  else if (route === "expenses") bindExpenses();
+  else if (route === "goals") bindGoals();
+  else if (route === "bills") bindBills();
+  else bindDashboard();
 }
 
 window.addEventListener("hashchange", render);
+window.addEventListener("resize", () => {
+  drawPageCharts(currentRoute(), state);
+});
+
 render();

@@ -1,108 +1,188 @@
-// Hearth Ledger — the Alvarez household's sample data for November 2026.
-// Every figure is invented sample data for the demo household: two working
-// parents, two children, one home in Austin, Texas. The site lets the user
-// edit all of it; edits are kept in the browser's local storage.
+// Hearth Ledger — data contoh keluarga fiktif + penyimpanan lokal.
+// Semua nama, angka, dan transaksi di file ini karangan sendiri untuk demo.
+export const STORAGE_KEY = "hearth-ledger-v1";
 
-export const HOUSEHOLD = {
-  name: "The Alvarez household",
-  members: "Maya & Daniel Alvarez, Leo (9) and Sofia (6)",
-  home: "Austin, Texas",
-  month: "November 2026",
-  currency: "USD",
+export const SAMPLE = {
+  household: {
+    name: "Keluarga Mahesa",
+    city: "Yogyakarta",
+    month: "November 2026",
+    members: [
+      { name: "Bimo Mahesa", role: "Ayah · karyawan swasta" },
+      { name: "Sari Mahesa", role: "Ibu · usaha katering rumahan" },
+      { name: "Dimas Mahesa", role: "Anak · 12 tahun, kelas 7" },
+      { name: "Kirana Mahesa", role: "Anak · 8 tahun, kelas 3" },
+    ],
+  },
+  income: [
+    { id: "gaji", label: "Gaji Bimo", amount: 9000000 },
+    { id: "usaha", label: "Usaha katering Sari", amount: 3500000 },
+  ],
+  // budget = rencana, spent = realisasi bulan berjalan.
+  categories: [
+    { id: "sewa", group: "needs", label: "Sewa Rumah", budget: 2000000, spent: 2000000 },
+    { id: "listrik", group: "needs", label: "Listrik & Air", budget: 450000, spent: 412000 },
+    { id: "internet", group: "needs", label: "Internet & Pulsa", budget: 350000, spent: 350000 },
+    { id: "dapur", group: "needs", label: "Belanja Dapur", budget: 1800000, spent: 1675000 },
+    { id: "transport", group: "needs", label: "Transport & Bensin", budget: 800000, spent: 745000 },
+    { id: "sekolah", group: "needs", label: "Sekolah Anak", budget: 850000, spent: 850000 },
+    { id: "makan-luar", group: "wants", label: "Makan di Luar", budget: 600000, spent: 540000 },
+    { id: "hiburan", group: "wants", label: "Hiburan & Streaming", budget: 550000, spent: 499000 },
+    { id: "jajan", group: "wants", label: "Jajan & Ngopi", budget: 300000, spent: 285000 },
+    { id: "pakaian", group: "wants", label: "Pakaian", budget: 500000, spent: 320000 },
+    { id: "hobi", group: "wants", label: "Hobi & Olahraga", budget: 450000, spent: 380000 },
+    { id: "kado", group: "wants", label: "Kado & Sosial", budget: 350000, spent: 210000 },
+    { id: "perawatan", group: "wants", label: "Perawatan Diri", budget: 300000, spent: 275000 },
+    { id: "buku", group: "wants", label: "Buku & Mainan Anak", budget: 250000, spent: 180000 },
+    { id: "lain", group: "wants", label: "Lain-lain", budget: 450000, spent: 295000 },
+    { id: "darurat", group: "savings", label: "Dana Darurat", budget: 1200000, spent: 1200000 },
+    { id: "pendidikan", group: "savings", label: "Tabungan Pendidikan", budget: 800000, spent: 800000 },
+    { id: "liburan", group: "savings", label: "Tabungan Liburan", budget: 500000, spent: 500000 },
+  ],
+  groups: [
+    { id: "needs", label: "Kebutuhan", share: 50, color: "#2f7d5b", hint: "Sewa, listrik, dapur, sekolah, transport." },
+    { id: "wants", label: "Keinginan", share: 30, color: "#d99a2b", hint: "Makan di luar, hiburan, jajan, hobi." },
+    { id: "savings", label: "Tabungan", share: 20, color: "#3a6ea5", hint: "Dana darurat, pendidikan, liburan." },
+  ],
+  transactions: [
+    { id: "t01", date: "2026-11-01", desc: "Sewa rumah November", category: "sewa", amount: 2000000 },
+    { id: "t02", date: "2026-11-02", desc: "Belanja pasar pagi", category: "dapur", amount: 385000 },
+    { id: "t03", date: "2026-11-03", desc: "Tagihan listrik PLN", category: "listrik", amount: 212000 },
+    { id: "t04", date: "2026-11-04", desc: "Bensin motor", category: "transport", amount: 60000 },
+    { id: "t05", date: "2026-11-05", desc: "SPP Dimas bulan November", category: "sekolah", amount: 450000 },
+    { id: "t06", date: "2026-11-06", desc: "Makan malam di warung Bu Tini", category: "makan-luar", amount: 125000 },
+    { id: "t07", date: "2026-11-08", desc: "Belanja mingguan supermarket", category: "dapur", amount: 420000 },
+    { id: "t08", date: "2026-11-10", desc: "Paket internet rumah", category: "internet", amount: 250000 },
+    { id: "t09", date: "2026-11-12", desc: "Langganan streaming film", category: "hiburan", amount: 149000 },
+    { id: "t10", date: "2026-11-14", desc: "Jajan sekolah anak-anak", category: "jajan", amount: 85000 },
+    { id: "t11", date: "2026-11-15", desc: "Transfer ke dana darurat", category: "darurat", amount: 1200000 },
+    { id: "t12", date: "2026-11-18", desc: "Belanja dapur tengah bulan", category: "dapur", amount: 380000 },
+    { id: "t13", date: "2026-11-20", desc: "Bensin motor", category: "transport", amount: 65000 },
+    { id: "t14", date: "2026-11-22", desc: "Potong rambut Bimo & Dimas", category: "perawatan", amount: 120000 },
+    { id: "t15", date: "2026-11-24", desc: "Buku cerita Kirana", category: "buku", amount: 180000 },
+    { id: "t16", date: "2026-11-26", desc: "Makan siang keluarga", category: "makan-luar", amount: 140000 },
+  ],
+  bills: [
+    { id: "b1", label: "Sewa Rumah", amount: 2000000, day: 1, status: "paid", note: "Transfer ke pemilik rumah" },
+    { id: "b2", label: "Listrik PLN", amount: 212000, day: 5, status: "paid", note: "Bayar via m-banking" },
+    { id: "b3", label: "SPP Dimas", amount: 450000, day: 7, status: "paid", note: "SPP kelas 7" },
+    { id: "b4", label: "Internet Rumah", amount: 250000, day: 10, status: "paid", note: "Paket 50 Mbps" },
+    { id: "b5", label: "Air PDAM", amount: 200000, day: 12, status: "overdue", note: "Belum dibayar — jatuh tempo 12 Nov" },
+    { id: "b6", label: "Asuransi Kesehatan", amount: 380000, day: 15, status: "paid", note: "Premi keluarga" },
+    { id: "b7", label: "Langganan Streaming", amount: 149000, day: 20, status: "paid", note: "Paket keluarga" },
+    { id: "b8", label: "Cicilan Motor", amount: 650000, day: 25, status: "paid", note: "Cicilan ke-14 dari 35" },
+  ],
+  goals: [
+    { id: "g1", label: "Dana Darurat", target: 30000000, saved: 18400000, monthly: 1200000, note: "Target 6x pengeluaran bulanan" },
+    { id: "g2", label: "Liburan Keluarga ke Bali", target: 8000000, saved: 5200000, monthly: 500000, note: "Berangkat libur sekolah Juni" },
+    { id: "g3", label: "DP Rumah Sendiri", target: 75000000, saved: 12000000, monthly: 800000, note: "Target 3 tahun lagi" },
+    { id: "g4", label: "Laptop untuk Dimas", target: 7500000, saved: 3750000, monthly: 400000, note: "Untuk belajar coding" },
+  ],
+  history: [
+    { month: "Jun 2026", income: 12000000, spent: 11200000 },
+    { month: "Jul 2026", income: 12300000, spent: 11850000 },
+    { month: "Agu 2026", income: 12500000, spent: 11400000 },
+    { month: "Sep 2026", income: 12500000, spent: 12050000 },
+    { month: "Okt 2026", income: 12500000, spent: 11700000 },
+    { month: "Nov 2026", income: 12500000, spent: 11516000 },
+  ],
+  tips: [
+    { title: "Bayar diri sendiri dulu", body: "Begitu gaji masuk, pindahkan jatah tabungan ke rekening terpisah sebelum belanja apa pun. Keluarga Mahesa memindahkan Rp 2,5 juta di tanggal 1." },
+    { title: "Satu rekening, satu tugas", body: "Pisahkan rekening harian, tagihan, dan tabungan. Kalau tercampur, uang tagihan gampang terpakai untuk jajan." },
+    { title: "Belanja pakai daftar", body: "Tulis daftar belanja dapur sebelum ke pasar. Belanja tanpa daftar rata-rata menghabiskan 15–20% lebih banyak." },
+    { title: "Aturan tunggu 24 jam", body: "Untuk keinginan di atas Rp 300 ribu, tunggu sehari sebelum membeli. Separuh keinginan biasanya hilang sendiri." },
+    { title: "Cek tagihan tiap tanggal 1", body: "Luangkan 10 menit di awal bulan: cek semua tagihan, tandai yang sudah lunas, dan catat yang jatuh tempo minggu itu." },
+    { title: "Rayakan kemajuan kecil", body: "Setiap tujuan yang naik 10%, rayakan dengan cara murah — masak favorit keluarga di rumah, bukan makan di luar." },
+  ],
+  faq: [
+    { q: "Berapa persen penghasilan yang ideal ditabung?", a: "Aturan 50/30/20 menyarankan 20% untuk tabungan dan pelunasan utang. Kalau penghasilan masih mepet, mulai dari 10% dulu — yang penting rutin setiap bulan." },
+    { q: "Apa itu dana darurat dan berapa besarnya?", a: "Dana darurat adalah tabungan untuk kejadian tak terduga: sakit, motor rusak, atau penghasilan berhenti. Idealnya 3–6 kali pengeluaran bulanan keluarga." },
+    { q: "Bagaimana kalau pengeluaran kebutuhan sudah di atas 50%?", a: "Itu wajar untuk banyak keluarga. Jangan paksakan 50/30/20 persis — geser dulu ke 60/25/15, lalu turunkan kebutuhan pelan-pelan, misalnya dengan negosiasi paket internet atau belanja lebih terencana." },
+    { q: "Apakah situs ini menyimpan dataku di internet?", a: "Tidak. Semua perubahan yang kamu buat hanya tersimpan di browser perangkatmu sendiri (localStorage). Tidak ada data yang dikirim ke mana pun." },
+  ],
 };
 
-export const INCOME_SOURCES = [
-  { id: "maya", label: "Maya — school nurse, take-home pay", amount: 3900 },
-  { id: "daniel", label: "Daniel — delivery driver, take-home pay", amount: 2950 },
-];
+export function cloneSample() {
+  return JSON.parse(JSON.stringify(SAMPLE));
+}
 
-// Budget categories. "group" is needs / wants / savings for the 50/30/20 view.
-export const CATEGORIES = [
-  { id: "housing", name: "Housing", group: "needs", color: "#14532d", planned: 1850 },
-  { id: "groceries", name: "Groceries", group: "needs", color: "#2f6f8f", planned: 720 },
-  { id: "transport", name: "Transport", group: "needs", color: "#5b7a3a", planned: 380 },
-  { id: "utilities", name: "Utilities", group: "needs", color: "#7a5c2e", planned: 310 },
-  { id: "health", name: "Health", group: "needs", color: "#8a4b6e", planned: 260 },
-  { id: "kids", name: "Kids & school", group: "needs", color: "#4a6fa5", planned: 320 },
-  { id: "dining", name: "Dining out", group: "wants", color: "#c77f1a", planned: 240 },
-  { id: "fun", name: "Fun & leisure", group: "wants", color: "#b3402e", planned: 200 },
-  { id: "clothing", name: "Clothing", group: "wants", color: "#6b5b95", planned: 120 },
-  { id: "subscriptions", name: "Subscriptions", group: "wants", color: "#3d8a7a", planned: 86 },
-  { id: "other", name: "Other", group: "wants", color: "#8a8a7a", planned: 150 },
-  { id: "savings", name: "Savings transfer", group: "savings", color: "#2e7d32", planned: 1200 },
-];
+export function loadState() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return cloneSample();
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.categories)) return cloneSample();
+    return parsed;
+  } catch (err) {
+    return cloneSample();
+  }
+}
 
-export const MONTHS = [
-  { key: "2026-06", label: "June 2026", income: 6850, spent: 5420 },
-  { key: "2026-07", label: "July 2026", income: 6850, spent: 5910 },
-  { key: "2026-08", label: "August 2026", income: 6850, spent: 6180 },
-  { key: "2026-09", label: "September 2026", income: 6850, spent: 5640 },
-  { key: "2026-10", label: "October 2026", income: 6850, spent: 5720 },
-  { key: "2026-11", label: "November 2026", income: 6850, spent: 5226 },
-];
+export function saveState(state) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    // Penyimpanan penuh atau dimatikan: situs tetap jalan tanpa menyimpan.
+  }
+}
 
-// November 2026 spending, newest first in the list below.
-export const TRANSACTIONS = [
-  { id: "t01", date: "2026-11-25", note: "Weekly shop — H-E-B", category: "groceries", amount: 89.30 },
-  { id: "t02", date: "2026-11-24", note: "Sofia's art class (monthly)", category: "kids", amount: 45.00 },
-  { id: "t03", date: "2026-11-23", note: "Pizza night with the kids", category: "dining", amount: 38.75 },
-  { id: "t04", date: "2026-11-22", note: "Gas — Shell", category: "transport", amount: 52.30 },
-  { id: "t05", date: "2026-11-22", note: "Zoo tickets, family day", category: "fun", amount: 56.00 },
-  { id: "t06", date: "2026-11-21", note: "Weekly shop — H-E-B", category: "groceries", amount: 118.55 },
-  { id: "t07", date: "2026-11-20", note: "Mobile phones — T-Mobile", category: "utilities", amount: 112.00 },
-  { id: "t08", date: "2026-11-19", note: "Leo's new trainers", category: "kids", amount: 64.99 },
-  { id: "t09", date: "2026-11-18", note: "Car insurance — monthly premium", category: "transport", amount: 148.50 },
-  { id: "t10", date: "2026-11-18", note: "Pharmacy — Sofia's inhaler refill", category: "health", amount: 34.60 },
-  { id: "t11", date: "2026-11-17", note: "Takeaway tacos", category: "dining", amount: 27.90 },
-  { id: "t12", date: "2026-11-15", note: "Weekly shop — H-E-B", category: "groceries", amount: 132.80 },
-  { id: "t13", date: "2026-11-15", note: "Water bill — City of Austin", category: "utilities", amount: 68.40 },
-  { id: "t14", date: "2026-11-14", note: "Movie night — tickets & popcorn", category: "fun", amount: 42.00 },
-  { id: "t15", date: "2026-11-13", note: "School lunches — November", category: "kids", amount: 120.00 },
-  { id: "t16", date: "2026-11-12", note: "Electric bill — Austin Energy", category: "utilities", amount: 142.18 },
-  { id: "t17", date: "2026-11-11", note: "Dentist copay — Maya", category: "health", amount: 85.00 },
-  { id: "t18", date: "2026-11-10", note: "Gym — monthly membership", category: "health", amount: 39.00 },
-  { id: "t19", date: "2026-11-09", note: "Weekly shop — H-E-B", category: "groceries", amount: 96.45 },
-  { id: "t20", date: "2026-11-08", note: "Internet — Spectrum", category: "utilities", amount: 79.99 },
-  { id: "t21", date: "2026-11-08", note: "Daniel's work shirts", category: "clothing", amount: 89.99 },
-  { id: "t22", date: "2026-11-07", note: "Gas — H-E-B fuel", category: "transport", amount: 48.00 },
-  { id: "t23", date: "2026-11-06", note: "Board game — family night", category: "fun", amount: 29.99 },
-  { id: "t24", date: "2026-11-05", note: "Monthly transfer to savings", category: "savings", amount: 1200.00 },
-  { id: "t25", date: "2026-11-05", note: "Streaming, music & cloud", category: "subscriptions", amount: 29.47 },
-  { id: "t26", date: "2026-11-04", note: "Weekly shop — H-E-B", category: "groceries", amount: 148.20 },
-  { id: "t27", date: "2026-11-03", note: "Birthday gift for Grandma Rosa", category: "other", amount: 40.00 },
-  { id: "t28", date: "2026-11-02", note: "Leaky tap — plumber call-out", category: "other", amount: 75.00 },
-  { id: "t29", date: "2026-11-02", note: "Lunch out — Maya & Daniel", category: "dining", amount: 54.20 },
-  { id: "t30", date: "2026-11-01", note: "Rent — November", category: "housing", amount: 1850.00 },
-  { id: "t31", date: "2026-11-01", note: "Bus passes — Leo & Sofia", category: "transport", amount: 45.00 },
-  { id: "t32", date: "2026-11-01", note: "Vitamins & first-aid kit", category: "health", amount: 22.40 },
-];
+export function resetState() {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch (err) {
+    // Abaikan.
+  }
+  return cloneSample();
+}
 
-// Recurring monthly bills. "paid" is the November state; the user toggles it.
-export const BILLS = [
-  { id: "b01", name: "Rent", detail: "Due the 1st · bank transfer", amount: 1850.00, dueDay: 1, autopay: true, paid: true },
-  { id: "b02", name: "Streaming, music & cloud", detail: "Due the 5th · card", amount: 29.47, dueDay: 5, autopay: true, paid: true },
-  { id: "b03", name: "Internet — Spectrum", detail: "Due the 8th · autopay", amount: 79.99, dueDay: 8, autopay: true, paid: true },
-  { id: "b04", name: "Gym — monthly membership", detail: "Due the 10th · card", amount: 39.00, dueDay: 10, autopay: true, paid: true },
-  { id: "b05", name: "Electric — Austin Energy", detail: "Due the 12th · varies with use", amount: 142.18, dueDay: 12, autopay: false, paid: true },
-  { id: "b06", name: "Water — City of Austin", detail: "Due the 15th · varies with use", amount: 68.40, dueDay: 15, autopay: false, paid: true },
-  { id: "b07", name: "Car insurance", detail: "Due the 18th · autopay", amount: 148.50, dueDay: 18, autopay: true, paid: true },
-  { id: "b08", name: "Mobile phones — T-Mobile", detail: "Due the 20th · autopay", amount: 112.00, dueDay: 20, autopay: true, paid: true },
-  { id: "b09", name: "Cloud storage", detail: "Due the 22nd · card", amount: 2.99, dueDay: 22, autopay: true, paid: false },
-  { id: "b10", name: "Home insurance", detail: "Due the 26th · annual split monthly", amount: 96.00, dueDay: 26, autopay: true, paid: false },
-];
+export function fmtIDR(n) {
+  const v = Math.round(Number(n) || 0);
+  return "Rp " + v.toLocaleString("id-ID");
+}
 
-export const GOALS = [
-  { id: "g01", name: "Emergency fund", detail: "Three months of essentials, for the month nobody plans for.", target: 10000, saved: 6400, monthly: 400 },
-  { id: "g02", name: "Summer vacation — Gulf Coast", detail: "A week by the sea with Leo and Sofia, July 2027.", target: 3500, saved: 2150, monthly: 200 },
-  { id: "g03", name: "Next family car", detail: "Replace the 2014 Civic before it strands us again.", target: 12000, saved: 4800, monthly: 300 },
-  { id: "g04", name: "College fund — Leo & Sofia", detail: "A little every month, started when Sofia was born.", target: 25000, saved: 9300, monthly: 300 },
-];
+export function fmtShort(n) {
+  const v = Number(n) || 0;
+  if (Math.abs(v) >= 1000000) return "Rp " + (v / 1000000).toLocaleString("id-ID", { maximumFractionDigits: 2 }) + " jt";
+  if (Math.abs(v) >= 1000) return "Rp " + Math.round(v / 1000) + " rb";
+  return fmtIDR(v);
+}
 
-export const TIPS = [
-  { title: "Pay yourself first", text: "Move money to savings on payday, before anything else. The Alvarez transfer of $1,200 leaves on the 5th of every month — treat it like a bill you cannot skip." },
-  { title: "Give every dollar a job", text: "A budget is not a diet, it is a plan. When income is assigned to housing, food, fun and savings up front, there is nothing left to argue about at the till." },
-  { title: "Hold a weekly money date", text: "Twenty minutes every Sunday: check what came in, what went out, and what is due this week. Maya and Daniel do theirs over coffee while the kids watch cartoons." },
-  { title: "Use the 50/30/20 rule as a compass, not a cage", text: "Aim for about 50% needs, 30% wants and 20% savings. If rent pushes needs over 50%, shrink wants first — never savings, unless an emergency says otherwise." },
-  { title: "Keep one month of breathing room", text: "An unassigned cushion of a few hundred dollars absorbs the plumber, the birthday gift and the flat tyre without touching the emergency fund." },
-  { title: "Review, don't guilt-trip", text: "A month over budget is information, not failure. August ran $330 over plan on school costs — the plan for next August now carries a school line of its own." },
-];
+export function totalIncome(state) {
+  return state.income.reduce((s, row) => s + (Number(row.amount) || 0), 0);
+}
+
+export function groupTotals(state) {
+  const out = {};
+  for (const g of state.groups) out[g.id] = { budget: 0, spent: 0 };
+  for (const c of state.categories) {
+    if (!out[c.group]) out[c.group] = { budget: 0, spent: 0 };
+    out[c.group].budget += Number(c.budget) || 0;
+    out[c.group].spent += Number(c.spent) || 0;
+  }
+  return out;
+}
+
+export function totalSpent(state) {
+  return state.categories.reduce((s, c) => s + (Number(c.spent) || 0), 0);
+}
+
+export function totalBudget(state) {
+  return state.categories.reduce((s, c) => s + (Number(c.budget) || 0), 0);
+}
+
+export function categoryById(state, id) {
+  return state.categories.find((c) => c.id === id) || null;
+}
+
+export function groupById(state, id) {
+  return state.groups.find((g) => g.id === id) || null;
+}
+
+export function formatDateID(iso) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const parts = String(iso).split("-");
+  if (parts.length !== 3) return String(iso);
+  const day = Number(parts[2]);
+  const month = months[Number(parts[1]) - 1] || "";
+  return day + " " + month + " " + parts[0];
+}

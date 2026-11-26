@@ -1,618 +1,310 @@
-// Hearth Ledger — the six pages of the site.
-// Each render function takes the live state and returns an HTML string.
-// Each bind function wires that page's controls after it is placed in the DOM.
-// Nothing here fetches anything: all numbers come from data.js and the
-// household's own edits, kept in the browser.
+// Hearth Ledger — tampilan tiap halaman (hash route).
+import { fmtIDR, fmtShort, totalIncome, totalSpent, groupTotals, formatDateID, categoryById, groupById } from "./data.js";
+import { drawDonut, drawBars, drawSplitBar } from "./charts.js";
 
-import { CATEGORIES, GOALS, HOUSEHOLD, MONTHS, TIPS } from "./data.js";
-import { barChart, donutChart, meter, money, moneyShort, pct } from "./charts.js";
-
-export function categoryById(id) {
-  return CATEGORIES.find((c) => c.id === id) || { name: id, color: "#8a8a7a", group: "other", planned: 0 };
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
-export function totalIncome(state) {
-  return state.income.reduce((sum, s) => sum + s.amount, 0);
+function progressBar(pct, color) {
+  const safe = Math.max(0, Math.min(100, pct));
+  return '<div class="bar"><span style="width:' + safe.toFixed(1) + '%;background:' + (color || "#2f7d5b") + '"></span></div>';
 }
 
-export function spentByCategory(state) {
-  const spent = {};
-  for (const t of state.transactions) spent[t.category] = (spent[t.category] || 0) + t.amount;
-  return spent;
+function statCard(label, value, sub) {
+  return '<article class="stat"><p class="stat-label">' + esc(label) + '</p><p class="stat-value">' + esc(value) + '</p><p class="stat-sub">' + esc(sub) + '</p></article>';
 }
 
-export function totalSpent(state) {
-  return state.transactions.reduce((sum, t) => sum + t.amount, 0);
+function groupChip(group) {
+  return '<span class="dot" style="background:' + group.color + '"></span>' + esc(group.label);
 }
 
-function monthLabel(state) {
-  return MONTHS[state.monthIndex].label;
-}
-
-function esc(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-/* ---------------- Dashboard ---------------- */
-
-export function renderDashboard(state) {
-  const month = MONTHS[state.monthIndex];
+function renderDashboard(state) {
   const income = totalIncome(state);
-  const spent = state.monthIndex === MONTHS.length - 1 ? totalSpent(state) : month.spent;
-  const saved = income - spent;
-  const spentMap = spentByCategory(state);
-  const plannedTotal = state.categories.reduce((s, c) => s + c.planned, 0);
-  const slices = state.categories
-    .filter((c) => (spentMap[c.id] || 0) > 0)
-    .map((c) => ({ label: c.name, value: spentMap[c.id], color: c.color }))
-    .sort((a, b) => b.value - a.value);
-  const topCats = [...state.categories]
-    .map((c) => ({ ...c, spent: spentMap[c.id] || 0 }))
-    .sort((a, b) => b.spent - a.spent)
-    .slice(0, 5);
-  const trend = MONTHS.map((m, i) => ({
-    label: m.label.split(" ")[0].slice(0, 3),
-    value: i === MONTHS.length - 1 ? totalSpent(state) : m.spent,
-    color: i === state.monthIndex ? "#c77f1a" : "#14532d",
-  }));
-  const upcoming = state.bills.filter((b) => !b.paid).sort((a, b) => a.dueDay - b.dueDay).slice(0, 3);
-  const recent = [...state.transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
-  const left = plannedTotal - spent;
+  const spent = totalSpent(state);
+  const left = income - spent;
+  const groups = groupTotals(state);
+  const savingsRate = income > 0 ? Math.round((groups.savings.spent / income) * 100) : 0;
+  const overdue = state.bills.filter((b) => b.status === "overdue");
+  const dueSoon = state.bills.filter((b) => b.status !== "paid" && b.status !== "overdue");
+  const topCats = state.categories.slice().sort((a, b) => b.spent - a.spent).slice(0, 5);
+  const recent = state.transactions.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5);
+  const topGoals = state.goals.slice().sort((a, b) => b.saved / b.target - a.saved / a.target).slice(0, 2);
 
-  return `
-  <div class="page-head">
-    <h1>November, at a glance</h1>
-    <p class="lede">The Alvarez household brought home <strong>${money(income)}</strong> and has spent
-    <strong>${money(spent)}</strong> so far this month. Here is where it went, what is still due,
-    and how the savings goals are doing.</p>
-  </div>
+  let alertHtml = "";
+  if (overdue.length > 0) {
+    alertHtml = '<div class="alert" role="alert"><strong>' + overdue.length + ' tagihan terlambat:</strong> ' +
+      overdue.map((b) => esc(b.label) + " (" + fmtIDR(b.amount) + ")").join(", ") +
+      ' — <a href="#/bills">lihat tagihan</a></div>';
+  } else if (dueSoon.length > 0) {
+    alertHtml = '<div class="alert ok" role="status"><strong>' + dueSoon.length + ' tagihan menunggu dibayar</strong> — <a href="#/bills">lihat tagihan</a></div>';
+  }
 
-  <div class="month-switch card" style="margin-bottom:16px">
-    <button class="secondary small" id="month-prev" ${state.monthIndex === 0 ? "disabled" : ""}>← Earlier</button>
-    <span class="month-name">${monthLabel(state)}</span>
-    <button class="secondary small" id="month-next" ${state.monthIndex === MONTHS.length - 1 ? "disabled" : ""}>Later →</button>
-    <span class="hint">Six months of history. The breakdown below is November's own spending.</span>
-  </div>
+  const legend = state.groups.map((g) => {
+    const t = groups[g.id];
+    const pct = spent > 0 ? Math.round((t.spent / spent) * 100) : 0;
+    return '<li><span class="dot" style="background:' + g.color + '"></span><span>' + esc(g.label) +
+      '</span><strong>' + fmtIDR(t.spent) + '</strong><span class="muted">' + pct + '%</span></li>';
+  }).join("");
 
-  <div class="kpi-row">
-    <div class="kpi"><div class="label">Income</div><div class="value money">${money(income)}</div><div class="sub">Maya $3,900 · Daniel $2,950</div></div>
-    <div class="kpi"><div class="label">Spent in ${month.label.split(" ")[0]}</div><div class="value money">${money(spent)}</div><div class="sub">of ${money(plannedTotal)} planned</div></div>
-    <div class="kpi ${saved >= 0 ? "good" : "warn"}"><div class="label">Saved so far</div><div class="value money">${money(saved)}</div><div class="sub">${pct(saved, income)}% of income</div></div>
-    <div class="kpi accent"><div class="label">Left in the plan</div><div class="value money">${money(left)}</div><div class="sub">${left >= 0 ? "of " + money(plannedTotal) + " planned · " + money(income - plannedTotal) + " unassigned" : "over the month's plan"}</div></div>
-  </div>
+  const topHtml = topCats.map((c) => {
+    const g = groupById(state, c.group);
+    const pct = c.budget > 0 ? (c.spent / c.budget) * 100 : 0;
+    const over = c.spent > c.budget;
+    return '<li class="rowline"><div><strong>' + esc(c.label) + '</strong><span class="muted"> · ' + esc(g ? g.label : "") + '</span></div>' +
+      progressBar(pct, over ? "#b3402e" : g ? g.color : "#2f7d5b") +
+      '<div class="rowline-num">' + fmtIDR(c.spent) + ' <span class="muted">/ ' + fmtIDR(c.budget) + '</span>' +
+      (over ? ' <span class="badge over">lewat ' + fmtIDR(c.spent - c.budget) + '</span>' : "") + '</div></li>';
+  }).join("");
 
-  <div class="grid grid-main">
-    <section class="card">
-      <div class="card-head"><h2>Where November's money went</h2><span class="tag">live from your expenses</span></div>
-      <div class="chart-wrap">
-        ${donutChart(slices, spent)}
-        <div class="donut-legend">
-          ${slices.map((s) => `<div class="legend-row"><span><span class="dot" style="background:${s.color}"></span>${esc(s.label)}</span><strong class="money">${money(s.value)}</strong></div>`).join("")}
-        </div>
-      </div>
-    </section>
+  const recentHtml = recent.map((t) => {
+    const c = categoryById(state, t.category);
+    return '<li class="rowline"><div><strong>' + esc(t.desc) + '</strong><span class="muted"> · ' + esc(c ? c.label : t.category) + '</span></div>' +
+      '<div class="rowline-num">' + fmtIDR(t.amount) + '<br><span class="muted">' + formatDateID(t.date) + '</span></div></li>';
+  }).join("");
 
-    <section class="card">
-      <h2>Six-month trend</h2>
-      <p class="hint">Spending by month. Amber marks the month you are viewing.</p>
-      ${barChart(trend)}
-      <div class="bar-legend"><span><span class="dot" style="background:#14532d"></span>Other months</span><span><span class="dot" style="background:#c77f1a"></span>Viewing now</span></div>
-      <p style="margin-top:14px">August was the dearest month — <strong class="money">$6,180</strong>, school
-      supplies and new shoes for both kids. November is the lightest so far at <strong class="money">$5,226</strong>,
-      with five days of the month still to run.</p>
-    </section>
-  </div>
+  const goalsHtml = topGoals.map((g) => {
+    const pct = g.target > 0 ? (g.saved / g.target) * 100 : 0;
+    return '<li class="rowline"><div><strong>' + esc(g.label) + '</strong><span class="muted"> · ' + fmtIDR(g.saved) + ' dari ' + fmtIDR(g.target) + '</span></div>' +
+      progressBar(pct, "#3a6ea5") + '<div class="rowline-num">' + pct.toFixed(0) + '%</div></li>';
+  }).join("");
 
-  <div class="grid grid-2" style="margin-top:16px">
-    <section class="card">
-      <div class="card-head"><h2>Biggest categories</h2><a href="#/planner">Open the planner →</a></div>
-      ${topCats.map((c) => `
-        <div class="cat-row">
-          <span class="cat-name"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span>
-          <span class="cat-amounts"><strong class="money">${money(c.spent)}</strong> <small>of ${money(c.planned)} planned</small></span>
-          ${meter(pct(c.spent, c.planned), c.spent > c.planned ? "rose" : "")}
-        </div>`).join("")}
-    </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Still to pay in November</h2><a href="#/bills">All bills →</a></div>
-      ${upcoming.length ? upcoming.map((b) => `
-        <div class="bill-row">
-          <input type="checkbox" data-bill="${b.id}" aria-label="Mark ${esc(b.name)} paid">
-          <span class="bill-name">${esc(b.name)}<small>Due the ${b.dueDay}th · ${esc(b.detail)}</small></span>
-          <span class="bill-amount money">${money(b.amount)}</span>
-        </div>`).join("") : `<p class="empty">Everything is paid for November. Nicely done.</p>`}
-      <h3 style="margin-top:18px">Latest spending</h3>
-      <table>
-        <tbody>
-        ${recent.map((t) => `<tr><td>${t.date.slice(5)}</td><td>${esc(t.note)}</td><td class="num money">${money(t.amount)}</td></tr>`).join("")}
-        </tbody>
-      </table>
-      <p style="margin-top:12px"><a href="#/expenses">See all ${state.transactions.length} November expenses →</a></p>
-    </section>
-  </div>
-
-  <section class="card" style="margin-top:16px">
-    <div class="card-head"><h2>Add an expense</h2><span class="hint">It updates every total on this page at once.</span></div>
-    <form id="quick-add">
-      <div class="field-row-3">
-        <div class="field"><label for="qa-note">What was it?</label><input type="text" id="qa-note" placeholder="e.g. Weekly shop — H-E-B" required maxlength="80"></div>
-        <div class="field"><label for="qa-category">Category</label><select id="qa-category">${state.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></div>
-        <div class="field"><label for="qa-amount">Amount ($)</label><input type="number" id="qa-amount" min="0.01" step="0.01" placeholder="0.00" required></div>
-      </div>
-      <div class="btn-row"><button type="submit">Add expense</button><span class="hint" id="qa-msg"></span></div>
-    </form>
-  </section>`;
+  return '' +
+    '<section class="hero"><div><p class="eyebrow">' + esc(state.household.name) + ' · ' + esc(state.household.city) + '</p>' +
+    '<h1>Anggaran ' + esc(state.household.month) + '</h1>' +
+    '<p class="lede">Satu tempat untuk melihat pemasukan, pengeluaran, tagihan, dan tabungan keluarga — semua angka bisa diubah dan tersimpan di browser kamu.</p></div>' +
+    '<div class="hero-side"><p class="hero-left-label">Sisa bulan ini</p><p class="hero-left">' + fmtIDR(left) + '</p>' +
+    '<p class="muted">dari pemasukan ' + fmtIDR(income) + '</p><a class="btn primary" href="#/planner">Atur anggaran</a></div></section>' +
+    alertHtml +
+    '<section class="stats">' +
+    statCard("Pemasukan", fmtIDR(income), state.income.map((i) => esc(i.label)).join(" + ")) +
+    statCard("Pengeluaran", fmtIDR(spent), "termasuk tabungan yang disisihkan") +
+    statCard("Sisa", fmtIDR(left), left >= 0 ? "Masih dalam anggaran" : "Melewati pemasukan bulan ini") +
+    statCard("Tingkat tabungan", savingsRate + "%", "target 20% dari pemasukan") +
+    '</section>' +
+    '<section class="grid-2">' +
+    '<article class="card"><h2>Pengeluaran per kelompok</h2><canvas id="donutChart" class="chart donut" aria-label="Diagram donat pengeluaran per kelompok"></canvas><ul class="legend">' + legend + '</ul></article>' +
+    '<article class="card"><h2>Tren 6 bulan terakhir</h2><p class="muted">Pemasukan (hijau) dibanding pengeluaran (kuning), per bulan.</p><canvas id="trendChart" class="chart bars" aria-label="Grafik batang pemasukan dan pengeluaran 6 bulan"></canvas><ul class="legend"><li><span class="dot" style="background:#2f7d5b"></span><span>Pemasukan</span></li><li><span class="dot" style="background:#d99a2b"></span><span>Pengeluaran</span></li></ul></article>' +
+    '</section>' +
+    '<section class="grid-2">' +
+    '<article class="card"><h2>Kategori terbesar bulan ini</h2><ul class="rows">' + topHtml + '</ul><p><a href="#/expenses">Lihat semua transaksi →</a></p></article>' +
+    '<article class="card"><h2>Transaksi terakhir</h2><ul class="rows">' + recentHtml + '</ul><p><a href="#/expenses">Tambah transaksi →</a></p>' +
+    '<h2 class="mt">Tujuan tabungan</h2><ul class="rows">' + goalsHtml + '</ul><p><a href="#/goals">Lihat semua tujuan →</a></p></article>' +
+    '</section>';
 }
 
-export function bindDashboard(state, rerender) {
-  const prev = document.getElementById("month-prev");
-  const next = document.getElementById("month-next");
-  if (prev) prev.addEventListener("click", () => { state.monthIndex = Math.max(0, state.monthIndex - 1); rerender(); });
-  if (next) next.addEventListener("click", () => { state.monthIndex = Math.min(MONTHS.length - 1, state.monthIndex + 1); rerender(); });
-  document.querySelectorAll("[data-bill]").forEach((box) => {
-    box.addEventListener("change", () => {
-      const bill = state.bills.find((b) => b.id === box.dataset.bill);
-      if (bill) { bill.paid = box.checked; state.save(); rerender(); }
-    });
-  });
-  const form = document.getElementById("quick-add");
-  if (form) form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    addExpenseFromForm(state, "qa");
-    document.getElementById("qa-msg").textContent = "Added — totals updated.";
-    rerender();
-  });
-}
-
-export function addExpenseFromForm(state, prefix) {
-  const note = document.getElementById(prefix + "-note").value.trim();
-  const category = document.getElementById(prefix + "-category").value;
-  const amount = Number(document.getElementById(prefix + "-amount").value);
-  if (!note || !(amount > 0)) return false;
-  state.transactions.unshift({
-    id: "u" + Date.now().toString(36),
-    date: "2026-11-26",
-    note,
-    category,
-    amount: Math.round(amount * 100) / 100,
-  });
-  state.save();
-  return true;
-}
-
-/* ---------------- Planner (50/30/20) ---------------- */
-
-export function renderPlanner(state) {
+function renderPlanner(state) {
   const income = totalIncome(state);
-  const groups = { needs: 0, wants: 0, savings: 0 };
-  for (const c of state.categories) groups[c.group] += c.planned;
-  const plannedTotal = groups.needs + groups.wants + groups.savings;
-  const left = income - plannedTotal;
-  const rule = { needs: income * 0.5, wants: income * 0.3, savings: income * 0.2 };
-  const verdict = verdictFor(groups, income);
-  const catRows = state.categories.map((c) => `
-    <div class="plan-row">
-      <span class="plan-name">${esc(c.name)}<small>${groupLabel(c.group)} · ${c.group === "savings" ? "to savings" : "planned"}</small></span>
-      <span><label class="hint" for="plan-${c.id}" style="display:inline">$ per month</label>
-      <input type="number" id="plan-${c.id}" data-plan="${c.id}" min="0" step="1" value="${c.planned}"></span>
-    </div>`).join("");
+  const groups = groupTotals(state);
+  const budgetTotal = state.categories.reduce((s, c) => s + (Number(c.budget) || 0), 0);
+  const unallocated = income - budgetTotal;
 
-  return `
-  <div class="page-head">
-    <h1>The monthly planner</h1>
-    <p class="lede">Plan November before it happens. Set what each category gets, watch the
-    50/30/20 split move, and keep a little unassigned for the surprises every household meets.</p>
-  </div>
+  const incomeRows = state.income.map((row) =>
+    '<label class="field"><span>' + esc(row.label) + '</span><input type="number" min="0" step="50000" data-income-id="' + esc(row.id) + '" value="' + row.amount + '"></label>'
+  ).join("");
 
-  <div class="grid grid-wide">
-    <section class="card">
-      <h2>Income</h2>
-      ${state.income.map((s) => `
-        <div class="plan-row">
-          <span class="plan-name">${esc(s.label)}</span>
-          <span><label class="hint" for="inc-${s.id}" style="display:inline">$ per month</label>
-          <input type="number" id="inc-${s.id}" data-income="${s.id}" min="0" step="1" value="${s.amount}"></span>
-        </div>`).join("")}
-      <p style="margin-top:12px">Total take-home pay: <strong class="money">${money(income)}</strong></p>
+  const splitParts = state.groups.map((g) => ({ value: groups[g.id].budget, color: g.color }));
+  const groupSections = state.groups.map((g) => {
+    const t = groups[g.id];
+    const target = Math.round((income * g.share) / 100);
+    const cats = state.categories.filter((c) => c.group === g.id).map((c) => {
+      const pct = c.budget > 0 ? (c.spent / c.budget) * 100 : 0;
+      const over = c.spent > c.budget;
+      return '<li class="rowline"><div><strong>' + esc(c.label) + '</strong><span class="muted"> · terpakai ' + fmtIDR(c.spent) + '</span></div>' +
+        '<label class="budget-input"><span class="sr">Anggaran ' + esc(c.label) + '</span><input type="number" min="0" step="10000" data-category-id="' + esc(c.id) + '" value="' + c.budget + '"></label>' +
+        progressBar(pct, over ? "#b3402e" : g.color) +
+        '<div class="rowline-num">' + pct.toFixed(0) + '% dipakai' + (over ? ' <span class="badge over">lewat anggaran</span>' : "") + '</div></li>';
+    }).join("");
+    return '<article class="card"><h2><span class="dot" style="background:' + g.color + '"></span> ' + esc(g.label) + ' — target ' + g.share + '%</h2>' +
+      '<p class="muted">' + esc(g.hint) + '</p>' +
+      '<p>Anggaran kelompok: <strong>' + fmtIDR(t.budget) + '</strong> · target 50/30/20: <strong>' + fmtIDR(target) + '</strong> · terpakai: <strong>' + fmtIDR(t.spent) + '</strong></p>' +
+      '<ul class="rows">' + cats + '</ul></article>';
+  }).join("");
 
-      <h2 style="margin-top:22px">Planned spending by category</h2>
-      ${catRows}
-      <div class="btn-row" style="margin-top:16px">
-        <button id="apply-503020" class="amber">Apply the 50/30/20 split</button>
-        <button id="reset-plan" class="secondary">Reset to the sample plan</button>
-      </div>
-    </section>
-
-    <div>
-      <section class="card">
-        <h2>Your 50 / 30 / 20 split</h2>
-        <p class="hint">Needs, wants and savings as shares of ${money(income)} take-home pay.</p>
-        <div class="split-bar" role="img" aria-label="Needs ${pct(groups.needs, income)} percent, wants ${pct(groups.wants, income)} percent, savings ${pct(groups.savings, income)} percent">
-          <span style="width:${pct(groups.needs, income)}%;background:#14532d"></span>
-          <span style="width:${pct(groups.wants, income)}%;background:#c77f1a"></span>
-          <span style="width:${pct(groups.savings, income)}%;background:#2f6f8f"></span>
-        </div>
-        <div class="split-legend">
-          <span><span class="dot" style="background:#14532d"></span>Needs ${money(groups.needs)} (${pct(groups.needs, income)}% · rule ${money(rule.needs)})</span>
-          <span><span class="dot" style="background:#c77f1a"></span>Wants ${money(groups.wants)} (${pct(groups.wants, income)}% · rule ${money(rule.wants)})</span>
-          <span><span class="dot" style="background:#2f6f8f"></span>Savings ${money(groups.savings)} (${pct(groups.savings, income)}% · rule ${money(rule.savings)})</span>
-        </div>
-        <div class="verdict ${verdict.tone}">${verdict.text}</div>
-        <div class="table-wrap">
-        <table style="margin-top:16px">
-          <thead><tr><th></th><th class="num">Planned</th><th class="num">50/30/20 target</th><th class="num">Gap</th></tr></thead>
-          <tbody>
-            <tr><td class="cat-cell">Needs</td><td class="num money">${money(groups.needs)}</td><td class="num money">${money(rule.needs)}</td><td class="num money ${groups.needs - rule.needs > 0 ? "neg" : "pos"}">${groups.needs - rule.needs > 0 ? "+" : ""}${money(groups.needs - rule.needs)}</td></tr>
-            <tr><td class="cat-cell">Wants</td><td class="num money">${money(groups.wants)}</td><td class="num money">${money(rule.wants)}</td><td class="num money ${groups.wants - rule.wants > 0 ? "neg" : "pos"}">${groups.wants - rule.wants > 0 ? "+" : ""}${money(groups.wants - rule.wants)}</td></tr>
-            <tr><td class="cat-cell">Savings</td><td class="num money">${money(groups.savings)}</td><td class="num money">${money(rule.savings)}</td><td class="num money ${groups.savings - rule.savings >= 0 ? "pos" : "neg"}">${groups.savings - rule.savings >= 0 ? "+" : ""}${money(groups.savings - rule.savings)}</td></tr>
-            <tr><td class="cat-cell">Unassigned cushion</td><td class="num money">${money(left)}</td><td class="num money">$0.00</td><td class="num money">${money(left)}</td></tr>
-          </tbody>
-        </table>
-        </div>
-      </section>
-
-      <section class="card" style="margin-top:16px">
-        <h2>How the rule works</h2>
-        <div class="rule-503020">
-          <div class="rule needs"><b>50%</b>Needs — rent, food, transport, bills</div>
-          <div class="rule wants"><b>30%</b>Wants — eating out, fun, clothes</div>
-          <div class="rule save"><b>20%</b>Savings — goals and emergencies</div>
-        </div>
-        <p style="margin-top:12px">On ${money(income)} a month that means about <strong class="money">${money(rule.needs)}</strong> for needs,
-        <strong class="money">${money(rule.wants)}</strong> for wants and <strong class="money">${money(rule.savings)}</strong> for savings.
-        The Alvarez plan runs needs a little high — rent in Austin does that — and makes it up by keeping wants lean.</p>
-        <p><a href="#/guide">Read the full guide →</a></p>
-      </section>
-    </div>
-  </div>`;
+  return '' +
+    '<section class="page-head"><p class="eyebrow">Perencana Anggaran</p><h1>Atur anggaran 50/30/20</h1>' +
+    '<p class="lede">Ubah pemasukan dan anggaran tiap kategori. Angka tersimpan otomatis di browser — grafik dan halaman lain ikut berubah.</p></section>' +
+    '<section class="grid-2"><article class="card"><h2>Pemasukan bulanan</h2>' + incomeRows +
+    '<form id="addIncomeForm" class="inline-form"><input type="text" name="label" placeholder="Sumber lain, mis. jualan online" required maxlength="60"><input type="number" name="amount" placeholder="Jumlah (Rp)" min="0" step="50000" required><button class="btn" type="submit">Tambah</button></form>' +
+    '<p class="total-line">Total pemasukan: <strong>' + fmtIDR(income) + '</strong></p></article>' +
+    '<article class="card"><h2>Pembagian 50/30/20</h2><canvas id="plannerSplit" class="splitbar" aria-label="Batang pembagian anggaran"></canvas>' +
+    '<ul class="legend">' + state.groups.map((g) => '<li><span class="dot" style="background:' + g.color + '"></span><span>' + esc(g.label) + '</span><strong>' + fmtIDR(groups[g.id].budget) + '</strong><span class="muted">target ' + g.share + '%</span></li>').join("") + '</ul>' +
+    '<p class="total-line">Total anggaran: <strong>' + fmtIDR(budgetTotal) + '</strong> · ' + (unallocated >= 0 ? 'Belum dialokasikan: <strong>' + fmtIDR(unallocated) + '</strong>' : '<span class="badge over">Anggaran melebihi pemasukan ' + fmtIDR(-unallocated) + '</span>') + '</p>' +
+    '<p class="muted">Aturan 50/30/20: 50% kebutuhan, 30% keinginan, 20% tabungan. Sesuaikan dengan kondisi keluargamu — yang penting totalnya 100%.</p></article></section>' +
+    '<section class="grid-2">' + groupSections + '</section>' +
+    '<p><button class="btn danger" id="resetBtn" type="button">Kembalikan ke data contoh</button></p>';
 }
 
-function groupLabel(group) {
-  return group === "needs" ? "Need" : group === "wants" ? "Want" : "Saving";
-}
-
-function verdictFor(groups, income) {
-  const needsPct = pct(groups.needs, income);
-  const savePct = pct(groups.savings, income);
-  if (savePct >= 20 && needsPct <= 55) {
-    return { tone: "good", text: `Strong plan: savings at ${savePct}% clears the 20% bar and needs sit at ${needsPct}%. Keep the cushion unassigned — it is what absorbs the surprises.` };
-  }
-  if (savePct < 10) {
-    return { tone: "bad", text: `Savings at ${savePct}% is thin. Even $100 more a month to the emergency fund changes the year. Try the 50/30/20 button, then trim a want or two.` };
-  }
-  if (needsPct > 60) {
-    return { tone: "warn", text: `Needs at ${needsPct}% squeeze everything else — usually rent doing the squeezing. Savings at ${savePct}% still holds, so protect it and trim wants first.` };
-  }
-  return { tone: "warn", text: `A workable plan: needs ${needsPct}%, savings ${savePct}%. Nudge savings toward 20% when a bill drops off or pay rises.` };
-}
-
-export function bindPlanner(state, rerender) {
-  document.querySelectorAll("[data-income]").forEach((input) => {
-    input.addEventListener("change", () => {
-      const src = state.income.find((s) => s.id === input.dataset.income);
-      if (src) { src.amount = Math.max(0, Number(input.value) || 0); state.save(); rerender(); }
-    });
-  });
-  document.querySelectorAll("[data-plan]").forEach((input) => {
-    input.addEventListener("change", () => {
-      const cat = state.categories.find((c) => c.id === input.dataset.plan);
-      if (cat) { cat.planned = Math.max(0, Number(input.value) || 0); state.save(); rerender(); }
-    });
-  });
-  const apply = document.getElementById("apply-503020");
-  if (apply) apply.addEventListener("click", () => {
-    const income = totalIncome(state);
-    const targets = { needs: income * 0.5, wants: income * 0.3, savings: income * 0.2 };
-    for (const group of ["needs", "wants", "savings"]) {
-      const cats = state.categories.filter((c) => c.group === group);
-      const current = cats.reduce((s, c) => s + c.planned, 0) || 1;
-      for (const c of cats) c.planned = Math.round((c.planned / current) * targets[group]);
-    }
-    state.save();
-    rerender();
-  });
-  const reset = document.getElementById("reset-plan");
-  if (reset) reset.addEventListener("click", () => { state.resetPlan(); rerender(); });
-}
-
-/* ---------------- Expenses ---------------- */
-
-export function renderExpenses(state) {
-  const spentMap = spentByCategory(state);
-  const total = totalSpent(state);
-  const filter = state.expenseFilter;
-  const q = state.expenseSearch.trim().toLowerCase();
-  const shown = state.transactions.filter((t) => {
-    if (filter !== "all" && t.category !== filter) return false;
-    if (q && !t.note.toLowerCase().includes(q) && !categoryById(t.category).name.toLowerCase().includes(q)) return false;
+function renderExpenses(state, filter, query) {
+  const spent = totalSpent(state);
+  const txs = state.transactions.slice().sort((a, b) => (a.date < b.date ? 1 : -1));
+  const shown = txs.filter((t) => {
+    const c = categoryById(state, t.category);
+    if (filter !== "all" && (!c || c.group !== filter)) return false;
+    if (query && t.desc.toLowerCase().indexOf(query.toLowerCase()) === -1) return false;
     return true;
   });
-  const chips = [{ id: "all", name: "All" }, ...state.categories.filter((c) => (spentMap[c.id] || 0) > 0)]
-    .map((c) => `<button class="chip ${filter === c.id ? "active" : ""}" data-filter="${c.id}">${esc(c.name)}${c.id === "all" ? "" : " · " + moneyShort(spentMap[c.id] || 0)}</button>`).join("");
+  const biggest = state.categories.slice().sort((a, b) => b.spent - a.spent)[0];
+  const avgDay = Math.round(spent / 26);
 
-  return `
-  <div class="page-head">
-    <h1>November expenses</h1>
-    <p class="lede">${state.transactions.length} expenses totalling <strong class="money">${money(total)}</strong> so far in November.
-    Filter by category, search for a shop or a note, or add what you spent today.</p>
-  </div>
+  const catOptions = state.categories.map((c) => '<option value="' + esc(c.id) + '">' + esc(c.label) + ' (' + esc((groupById(state, c.group) || {}).label || "") + ')</option>').join("");
+  const rows = shown.map((t) => {
+    const c = categoryById(state, t.category);
+    return '<tr><td>' + formatDateID(t.date) + '</td><td>' + esc(t.desc) + '</td><td>' + esc(c ? c.label : t.category) + '</td><td class="num">' + fmtIDR(t.amount) + '</td>' +
+      '<td><button class="btn small danger" type="button" data-delete-tx="' + esc(t.id) + '">Hapus</button></td></tr>';
+  }).join("");
+  const table = shown.length > 0
+    ? '<table class="table"><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Kategori</th><th class="num">Jumlah</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>'
+    : '<p class="muted">Tidak ada transaksi yang cocok dengan filter ini.</p>';
 
-  <div class="grid grid-wide">
-    <section class="card">
-      <div class="chips">${chips}</div>
-      <div class="field"><label for="exp-search">Search expenses</label>
-      <input type="text" id="exp-search" placeholder="Try “H-E-B”, “rent” or “zoo”…" value="${esc(state.expenseSearch)}"></div>
-      <div class="table-wrap">
-      <table>
-        <thead><tr><th>Date</th><th>What</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
-        <tbody>
-        ${shown.length ? shown.map((t) => `
-          <tr><td>${t.date.slice(5)}</td><td>${esc(t.note)}</td><td><span class="dot" style="background:${categoryById(t.category).color}"></span>${esc(categoryById(t.category).name)}</td><td class="num money">${money(t.amount)}</td><td><button class="secondary small" data-delete="${t.id}" aria-label="Delete ${esc(t.note)}">✕</button></td></tr>`).join("")
-        : `<tr><td colspan="5" class="empty">Nothing matches that filter. Try another category or clear the search.</td></tr>`}
-        </tbody>
-        <tfoot><tr><td colspan="3"><strong>Showing ${shown.length} of ${state.transactions.length}</strong></td><td class="num money"><strong>${money(shown.reduce((s, t) => s + t.amount, 0))}</strong></td><td></td></tr></tfoot>
-      </table>
-      </div>
-    </section>
-
-    <div>
-      <section class="card">
-        <h2>Add an expense</h2>
-        <form id="exp-add">
-          <div class="field"><label for="ex-note">What was it?</label><input type="text" id="ex-note" placeholder="e.g. Weekly shop — H-E-B" required maxlength="80"></div>
-          <div class="field"><label for="ex-category">Category</label><select id="ex-category">${state.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></div>
-          <div class="field"><label for="ex-amount">Amount ($)</label><input type="number" id="ex-amount" min="0.01" step="0.01" placeholder="0.00" required></div>
-          <div class="btn-row"><button type="submit">Add expense</button><span class="hint" id="ex-msg"></span></div>
-        </form>
-      </section>
-      <section class="card" style="margin-top:16px">
-        <h2>Spending vs plan</h2>
-        ${state.categories.map((c) => {
-          const spent = spentMap[c.id] || 0;
-          return `<div class="cat-row"><span class="cat-name"><span class="dot" style="background:${c.color}"></span>${esc(c.name)}</span>
-          <span class="cat-amounts"><strong class="money">${money(spent)}</strong> <small>of ${money(c.planned)}</small></span>
-          ${meter(pct(spent, c.planned), spent > c.planned ? "rose" : "")}</div>`;
-        }).join("")}
-      </section>
-    </div>
-  </div>`;
+  return '' +
+    '<section class="page-head"><p class="eyebrow">Pengeluaran</p><h1>Semua transaksi November</h1>' +
+    '<p class="lede">Catat setiap pengeluaran. Menambah transaksi otomatis menambah realisasi kategorinya.</p></section>' +
+    '<section class="stats">' +
+    statCard("Total bulan ini", fmtIDR(spent), shown.length + " dari " + txs.length + " transaksi ditampilkan") +
+    statCard("Rata-rata per hari", fmtIDR(avgDay), "dihitung dari 26 hari berjalan") +
+    statCard("Kategori terbesar", esc(biggest ? biggest.label : "—"), biggest ? fmtIDR(biggest.spent) + " terpakai" : "") +
+    '</section>' +
+    '<section class="card"><h2>Tambah transaksi</h2>' +
+    '<form id="addTxForm" class="form-grid"><label class="field"><span>Tanggal</span><input type="date" name="date" value="2026-11-26" required></label>' +
+    '<label class="field"><span>Keterangan</span><input type="text" name="desc" placeholder="mis. Belanja sayur" required maxlength="80"></label>' +
+    '<label class="field"><span>Kategori</span><select name="category">' + catOptions + '</select></label>' +
+    '<label class="field"><span>Jumlah (Rp)</span><input type="number" name="amount" min="1000" step="1000" placeholder="50000" required></label>' +
+    '<button class="btn primary" type="submit">Simpan transaksi</button></form></section>' +
+    '<section class="card"><h2>Daftar transaksi</h2>' +
+    '<form id="filterForm" class="inline-form"><label class="field"><span>Kelompok</span><select name="filter">' +
+    '<option value="all"' + (filter === "all" ? " selected" : "") + '>Semua kelompok</option>' +
+    state.groups.map((g) => '<option value="' + g.id + '"' + (filter === g.id ? " selected" : "") + '>' + esc(g.label) + '</option>').join("") +
+    '</select></label><label class="field"><span>Cari</span><input type="search" name="query" placeholder="cari keterangan…" value="' + esc(query || "") + '"></label>' +
+    '<button class="btn" type="submit">Terapkan</button></form>' + table + '</section>';
 }
 
-export function bindExpenses(state, rerender) {
-  document.querySelectorAll("[data-filter]").forEach((chip) => {
-    chip.addEventListener("click", () => { state.expenseFilter = chip.dataset.filter; rerender(); });
-  });
-  const search = document.getElementById("exp-search");
-  if (search) search.addEventListener("input", () => { state.expenseSearch = search.value; rerenderKeepFocus(); });
-  function rerenderKeepFocus() {
-    const pos = search.selectionStart;
-    rerender();
-    const again = document.getElementById("exp-search");
-    if (again) { again.focus(); again.setSelectionRange(pos, pos); }
-  }
-  document.querySelectorAll("[data-delete]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.transactions = state.transactions.filter((t) => t.id !== btn.dataset.delete);
-      state.save();
-      rerender();
-    });
-  });
-  const form = document.getElementById("exp-add");
-  if (form) form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    if (addExpenseFromForm(state, "ex")) {
-      document.getElementById("ex-msg").textContent = "Added.";
-      rerender();
-    }
-  });
-}
-
-/* ---------------- Goals ---------------- */
-
-export function renderGoals(state) {
-  const totalSaved = state.goals.reduce((s, g) => s + g.saved, 0);
-  const totalTarget = state.goals.reduce((s, g) => s + g.target, 0);
+function renderGoals(state) {
   const cards = state.goals.map((g) => {
+    const pct = g.target > 0 ? (g.saved / g.target) * 100 : 0;
     const remaining = Math.max(0, g.target - g.saved);
-    const months = remaining > 0 ? Math.ceil(remaining / g.monthly) : 0;
-    return `
-    <section class="card goal">
-      <div class="goal-top"><span class="goal-name">${esc(g.name)}</span><span class="tag">${pct(g.saved, g.target)}% funded</span></div>
-      <p class="hint">${esc(g.detail)}</p>
-      ${meter(pct(g.saved, g.target), pct(g.saved, g.target) >= 100 ? "sky" : "amber")}
-      <div class="goal-meta">
-        <span><strong class="money">${money(g.saved)}</strong> saved of ${money(g.target)}</span>
-        <span>${remaining > 0 ? `${money(remaining)} to go · about ${months} month${months === 1 ? "" : "s"} at ${money(g.monthly)}/mo` : "Fully funded — well done."}</span>
-      </div>
-      <div class="goal-actions">
-        <button class="small" data-contribute="${g.id}" data-amount="50">+ $50</button>
-        <button class="small" data-contribute="${g.id}" data-amount="100">+ $100</button>
-        <input type="number" id="custom-${g.id}" min="1" step="1" placeholder="Other $" aria-label="Custom amount for ${esc(g.name)}">
-        <button class="small amber" data-contribute-custom="${g.id}">Add amount</button>
-      </div>
-    </section>`;
+    const monthsLeft = g.monthly > 0 ? Math.ceil(remaining / g.monthly) : 0;
+    return '<article class="card"><h2>' + esc(g.label) + '</h2><p class="muted">' + esc(g.note) + '</p>' +
+      '<p class="big-num">' + fmtIDR(g.saved) + ' <span class="muted">dari ' + fmtIDR(g.target) + '</span></p>' +
+      progressBar(pct, "#3a6ea5") +
+      '<p>' + pct.toFixed(0) + '% tercapai · sisa ' + fmtIDR(remaining) + (monthsLeft > 0 ? ' · sekitar ' + monthsLeft + ' bulan lagi dengan setoran ' + fmtIDR(g.monthly) + '/bulan' : ' · tercapai!') + '</p>' +
+      '<form class="inline-form" data-goal-form="' + esc(g.id) + '"><input type="number" name="amount" min="10000" step="10000" placeholder="Tambah Rp" required><button class="btn" type="submit">Tambah tabungan</button></form></article>';
   }).join("");
 
-  return `
-  <div class="page-head">
-    <h1>Savings goals</h1>
-    <p class="lede">Four things the Alvarez family is saving for, worth <strong class="money">${money(totalTarget)}</strong> together.
-    They have <strong class="money">${money(totalSaved)}</strong> put aside — ${pct(totalSaved, totalTarget)}% of the way there.</p>
-  </div>
-  <div class="kpi-row">
-    <div class="kpi"><div class="label">Saved across goals</div><div class="value money">${money(totalSaved)}</div><div class="sub">${pct(totalSaved, totalTarget)}% of ${money(totalTarget)}</div></div>
-    <div class="kpi"><div class="label">Still to save</div><div class="value money">${money(totalTarget - totalSaved)}</div><div class="sub">across ${state.goals.length} goals</div></div>
-    <div class="kpi"><div class="label">Monthly to goals</div><div class="value money">${money(state.goals.reduce((s, g) => s + g.monthly, 0))}</div><div class="sub">automatic transfers</div></div>
-    <div class="kpi good"><div class="label">Emergency fund</div><div class="value money">${money(state.goals[0].saved)}</div><div class="sub">${pct(state.goals[0].saved, state.goals[0].target)}% of ${money(state.goals[0].target)}</div></div>
-  </div>
-  <div class="grid grid-2">${cards}</div>
-  <div class="callout"><p><strong>Why four goals, not one pot?</strong> Separate pots stop the vacation eating the
-  emergency fund. When a goal is fully funded, its monthly amount rolls into the next one — the car fund
-  inherits the vacation's $200 a month the day the trip is paid for.</p></div>`;
+  return '' +
+    '<section class="page-head"><p class="eyebrow">Tujuan Tabungan</p><h1>Menabung dengan target jelas</h1>' +
+    '<p class="lede">Setiap tujuan punya target, progres, dan setoran bulanan. Tambah tabungan kapan saja — progres langsung berubah.</p></section>' +
+    '<section class="grid-2">' + cards + '</section>' +
+    '<section class="grid-2"><article class="card"><h2>Tambah tujuan baru</h2>' +
+    '<form id="addGoalForm" class="form-grid"><label class="field"><span>Nama tujuan</span><input type="text" name="label" placeholder="mis. Umroh keluarga" required maxlength="60"></label>' +
+    '<label class="field"><span>Target (Rp)</span><input type="number" name="target" min="100000" step="50000" required></label>' +
+    '<label class="field"><span>Setoran per bulan (Rp)</span><input type="number" name="monthly" min="0" step="50000" required></label>' +
+    '<label class="field"><span>Sudah terkumpul (Rp)</span><input type="number" name="saved" min="0" step="50000" value="0"></label>' +
+    '<button class="btn primary" type="submit">Simpan tujuan</button></form></article>' +
+    '<article class="card"><h2>Kalkulator: berapa per bulan?</h2><p class="muted">Masukkan target dan tenggat, kalkulator menghitung setoran bulanan yang dibutuhkan.</p>' +
+    '<form id="calcForm" class="form-grid"><label class="field"><span>Target (Rp)</span><input type="number" id="calcTarget" min="0" step="50000" value="10000000" required></label>' +
+    '<label class="field"><span>Sudah terkumpul (Rp)</span><input type="number" id="calcSaved" min="0" step="50000" value="2000000"></label>' +
+    '<label class="field"><span>Jangka waktu (bulan)</span><input type="number" id="calcMonths" min="1" max="120" step="1" value="12" required></label></form>' +
+    '<p class="calc-result" id="calcResult">Setoran yang dibutuhkan: <strong>Rp 666.667/bulan</strong></p>' +
+    '<p class="muted">Rumusnya sederhana: (target − sudah terkumpul) ÷ jumlah bulan. Tanpa bunga, tanpa biaya tersembunyi.</p></article></section>';
 }
 
-export function bindGoals(state, rerender) {
-  document.querySelectorAll("[data-contribute]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const goal = state.goals.find((g) => g.id === btn.dataset.contribute);
-      if (goal) { goal.saved = Math.min(goal.target, goal.saved + Number(btn.dataset.amount)); state.save(); rerender(); }
-    });
-  });
-  document.querySelectorAll("[data-contribute-custom]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const goal = state.goals.find((g) => g.id === btn.dataset.contributeCustom);
-      const input = document.getElementById("custom-" + btn.dataset.contributeCustom);
-      const amount = Number(input && input.value);
-      if (goal && amount > 0) { goal.saved = Math.min(goal.target, goal.saved + amount); state.save(); rerender(); }
-    });
-  });
-}
-
-/* ---------------- Bills ---------------- */
-
-export function renderBills(state) {
+function renderBills(state) {
   const total = state.bills.reduce((s, b) => s + b.amount, 0);
-  const paidTotal = state.bills.filter((b) => b.paid).reduce((s, b) => s + b.amount, 0);
-  const unpaid = state.bills.filter((b) => !b.paid);
-  const paidCount = state.bills.length - unpaid.length;
-  const today = 26; // the household checks bills on the 26th of November
-  const rows = [...state.bills].sort((a, b) => a.dueDay - b.dueDay).map((b) => {
-    const status = b.paid ? `<span class="pill paid">Paid</span>`
-      : b.dueDay < today ? `<span class="pill overdue">Overdue</span>`
-      : `<span class="pill due">Due the ${b.dueDay}th</span>`;
-    return `
-    <div class="bill-row ${b.paid ? "paid" : ""}">
-      <input type="checkbox" data-bill="${b.id}" ${b.paid ? "checked" : ""} aria-label="Mark ${esc(b.name)} paid">
-      <span class="bill-name">${esc(b.name)}<small>${esc(b.detail)}${b.autopay ? " · autopay on" : ""}</small></span>
-      ${status}
-      <span class="bill-amount money">${money(b.amount)}</span>
-    </div>`;
+  const paid = state.bills.filter((b) => b.status === "paid").reduce((s, b) => s + b.amount, 0);
+  const unpaid = state.bills.filter((b) => b.status !== "paid");
+  const unpaidTotal = unpaid.reduce((s, b) => s + b.amount, 0);
+  const statusLabel = { paid: "Lunas", pending: "Menunggu", overdue: "Terlambat" };
+  const rows = state.bills.slice().sort((a, b) => a.day - b.day).map((b) => {
+    const isPaid = b.status === "paid";
+    return '<li class="rowline bill' + (b.status === "overdue" ? " overdue" : "") + '"><div><strong>' + esc(b.label) + '</strong>' +
+      '<span class="muted"> · jatuh tempo tiap tanggal ' + b.day + ' · ' + esc(b.note) + '</span></div>' +
+      '<span class="badge ' + b.status + '">' + statusLabel[b.status] + '</span>' +
+      '<div class="rowline-num">' + fmtIDR(b.amount) + '<br><button class="btn small" type="button" data-toggle-bill="' + esc(b.id) + '">' + (isPaid ? "Batalkan lunas" : "Tandai lunas") + '</button></div></li>';
   }).join("");
 
-  return `
-  <div class="page-head">
-    <h1>Bills & subscriptions</h1>
-    <p class="lede">Every recurring bill for November, in due-date order. Tick one off when it is paid
-    and the totals move with it. <strong>${paidCount} of ${state.bills.length} paid</strong>, ${money(paidTotal)} of ${money(total)}.</p>
-  </div>
-  <div class="kpi-row">
-    <div class="kpi"><div class="label">Bills this month</div><div class="value money">${money(total)}</div><div class="sub">${state.bills.length} recurring bills</div></div>
-    <div class="kpi good"><div class="label">Paid</div><div class="value money">${money(paidTotal)}</div><div class="sub">${paidCount} of ${state.bills.length} bills</div></div>
-    <div class="kpi ${unpaid.length ? "warn" : "good"}"><div class="label">Still to pay</div><div class="value money">${money(total - paidTotal)}</div><div class="sub">${unpaid.length} bill${unpaid.length === 1 ? "" : "s"} left</div></div>
-    <div class="kpi accent"><div class="label">Next due</div><div class="value">${unpaid.length ? "Nov " + Math.min(...unpaid.map((b) => b.dueDay)) : "All paid"}</div><div class="sub">${unpaid.length ? esc(unpaid.sort((a, b) => a.dueDay - b.dueDay)[0].name) + " · " + money(unpaid.sort((a, b) => a.dueDay - b.dueDay)[0].amount) : "nothing outstanding"}</div></div>
-  </div>
-  <section class="card">
-    <div class="card-head"><h2>November bills</h2><span class="hint">Checked on 26 November 2026</span></div>
-    ${meter(pct(paidTotal, total))}
-    <div style="height:14px"></div>
-    ${rows}
-  </section>
-  <section class="card" style="margin-top:16px">
-    <h2>Add a bill</h2>
-    <form id="bill-add">
-      <div class="field-row-3">
-        <div class="field"><label for="bl-name">Bill name</label><input type="text" id="bl-name" placeholder="e.g. Water filter service" required maxlength="60"></div>
-        <div class="field"><label for="bl-amount">Amount ($)</label><input type="number" id="bl-amount" min="0.01" step="0.01" placeholder="0.00" required></div>
-        <div class="field"><label for="bl-day">Due day of month</label><input type="number" id="bl-day" min="1" max="28" value="15" required></div>
-      </div>
-      <div class="btn-row"><button type="submit">Add bill</button><span class="hint" id="bl-msg"></span></div>
-    </form>
-  </section>`;
+  return '' +
+    '<section class="page-head"><p class="eyebrow">Tagihan</p><h1>Jadwal tagihan bulanan</h1>' +
+    '<p class="lede">Semua tagihan rutin keluarga dalam satu daftar. Tandai lunas begitu dibayar supaya tidak ada yang terlewat.</p></section>' +
+    '<section class="stats">' +
+    statCard("Total tagihan", fmtIDR(total), state.bills.length + " tagihan rutin per bulan") +
+    statCard("Sudah dibayar", fmtIDR(paid), state.bills.filter((b) => b.status === "paid").length + " dari " + state.bills.length + " tagihan") +
+    statCard("Belum dibayar", fmtIDR(unpaidTotal), unpaid.length + " tagihan menunggu") +
+    '</section>' +
+    '<section class="card"><h2>Daftar tagihan — November 2026</h2><ul class="rows">' + rows + '</ul></section>' +
+    '<section class="card"><h2>Tambah tagihan</h2>' +
+    '<form id="addBillForm" class="form-grid"><label class="field"><span>Nama tagihan</span><input type="text" name="label" placeholder="mis. Iuran RT" required maxlength="60"></label>' +
+    '<label class="field"><span>Jumlah (Rp)</span><input type="number" name="amount" min="1000" step="1000" required></label>' +
+    '<label class="field"><span>Jatuh tempo (tanggal)</span><input type="number" name="day" min="1" max="31" step="1" value="1" required></label>' +
+    '<button class="btn primary" type="submit">Simpan tagihan</button></form></section>';
 }
 
-export function bindBills(state, rerender) {
-  document.querySelectorAll("[data-bill]").forEach((box) => {
-    box.addEventListener("change", () => {
-      const bill = state.bills.find((b) => b.id === box.dataset.bill);
-      if (bill) { bill.paid = box.checked; state.save(); rerender(); }
-    });
-  });
-  const form = document.getElementById("bill-add");
-  if (form) form.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const name = document.getElementById("bl-name").value.trim();
-    const amount = Number(document.getElementById("bl-amount").value);
-    const day = Math.min(28, Math.max(1, Number(document.getElementById("bl-day").value) || 15));
-    if (!name || !(amount > 0)) return;
-    state.bills.push({ id: "u" + Date.now().toString(36), name, detail: `Due the ${day}th · added by you`, amount: Math.round(amount * 100) / 100, dueDay: day, autopay: false, paid: false });
-    state.save();
-    document.getElementById("bl-msg").textContent = "Bill added.";
-    rerender();
-  });
+function renderGuide(state) {
+  const steps = [
+    { n: "1", title: "Catat pemasukan", body: "Tulis semua pemasukan keluarga: gaji, usaha, dan penghasilan lain. Ini angka dasar semua perhitungan." },
+    { n: "2", title: "Daftar semua pengeluaran", body: "Satu bulan penuh, catat semua yang keluar — dari sewa rumah sampai jajan Rp 5 ribu. Yang kecil justru sering luput." },
+    { n: "3", title: "Kelompokkan 50/30/20", body: "Pisahkan kebutuhan, keinginan, dan tabungan. Kebutuhan 50%, keinginan 30%, tabungan 20% adalah titik awal, bukan hukum." },
+    { n: "4", title: "Beri setiap rupiah tugas", body: "Di halaman Perencana, alokasikan seluruh pemasukan ke kategori sampai sisanya nol. Uang tanpa tugas akan habis sendiri." },
+    { n: "5", title: "Cek tiap minggu", body: "Luangkan 10 menit tiap Minggu malam: bandingkan realisasi dengan anggaran, dan geser anggaran yang meleset." },
+    { n: "6", title: "Perbaiki bulan depan", body: "Anggaran bukan vonis. Kalau belanja dapur selalu lewat, naikkan anggarannya dan kurangi keinginan — bukan sebaliknya." },
+  ];
+  const stepsHtml = steps.map((s) => '<li><span class="step-n">' + s.n + '</span><div><strong>' + esc(s.title) + '</strong><p>' + esc(s.body) + '</p></div></li>').join("");
+  const tipsHtml = state.tips.map((t) => '<article class="card"><h2>' + esc(t.title) + '</h2><p>' + esc(t.body) + '</p></article>').join("");
+  const faqHtml = state.faq.map((f) => '<details><summary>' + esc(f.q) + '</summary><p>' + esc(f.a) + '</p></details>').join("");
+
+  return '' +
+    '<section class="page-head"><p class="eyebrow">Panduan</p><h1>Memulai anggaran keluarga</h1>' +
+    '<p class="lede">Anggaran yang bagus bukan yang paling ketat, tapi yang paling bisa dijalani. Ikuti enam langkah ini.</p></section>' +
+    '<section class="card"><h2>Aturan 50/30/20 dalam satu gambar</h2>' +
+    '<canvas id="guideSplit" class="splitbar" aria-label="Batang pembagian 50 30 20"></canvas>' +
+    '<ul class="legend"><li><span class="dot" style="background:#2f7d5b"></span><span><strong>50% Kebutuhan</strong> — sewa, listrik, dapur, sekolah, transport.</span></li>' +
+    '<li><span class="dot" style="background:#d99a2b"></span><span><strong>30% Keinginan</strong> — makan di luar, hiburan, jajan, hobi.</span></li>' +
+    '<li><span class="dot" style="background:#3a6ea5"></span><span><strong>20% Tabungan</strong> — dana darurat, pendidikan, liburan, tujuan lain.</span></li></ul>' +
+    '<p>Contoh: dari pemasukan ' + fmtIDR(totalIncome(state)) + ', kebutuhan ' + fmtIDR(totalIncome(state) * 0.5) + ', keinginan ' + fmtIDR(totalIncome(state) * 0.3) + ', tabungan ' + fmtIDR(totalIncome(state) * 0.2) + '.</p></section>' +
+    '<section class="card"><h2>Enam langkah memulai</h2><ol class="steps">' + stepsHtml + '</ol></section>' +
+    '<section><h2 class="section-title">Tips yang langsung bisa dipakai</h2><div class="grid-2">' + tipsHtml + '</div></section>' +
+    '<section class="card"><h2>Pertanyaan yang sering ditanyakan</h2>' + faqHtml + '</section>' +
+    '<section class="card"><h2>Tentang data di situs ini</h2><p>Keluarga Mahesa adalah keluarga fiktif dengan angka contoh. Semua perubahan yang kamu buat — transaksi baru, anggaran yang diubah, tagihan yang ditandai lunas — hanya tersimpan di browser perangkatmu sendiri dan tidak dikirim ke mana pun. Gunakan tombol “Kembalikan ke data contoh” di halaman Perencana untuk mengulang dari awal.</p>' +
+    '<p><a href="#/planner">Buka Perencana →</a></p></section>';
 }
 
-/* ---------------- Guide ---------------- */
-
-export function renderGuide(state) {
-  const income = totalIncome(state);
-  const rows = MONTHS.map((m) => {
-    const saved = m.income - m.spent;
-    return `<tr><td>${m.label}</td><td class="num money">${money(m.income)}</td><td class="num money">${money(m.spent)}</td><td class="num money ${saved >= 0 ? "pos" : "neg"}">${money(saved)}</td><td class="num">${pct(saved, m.income)}%</td></tr>`;
-  }).join("");
-  const avgSpent = Math.round(MONTHS.reduce((s, m) => s + m.spent, 0) / MONTHS.length);
-  const avgSaved = Math.round(MONTHS.reduce((s, m) => s + (m.income - m.spent), 0) / MONTHS.length);
-
-  return `
-  <div class="page-head">
-    <h1>The household money guide</h1>
-    <p class="lede">How the Alvarez family runs its budget — the rule, the routine, and six months
-    of honest numbers. Written for a household, not a finance degree.</p>
-  </div>
-
-  <div class="grid grid-2">
-    <section class="card">
-      <h2>The 50/30/20 rule, in plain words</h2>
-      <div class="rule-503020">
-        <div class="rule needs"><b>50%</b>Needs</div>
-        <div class="rule wants"><b>30%</b>Wants</div>
-        <div class="rule save"><b>20%</b>Savings</div>
-      </div>
-      <p style="margin-top:12px">Split take-home pay three ways. On the Alvarez income of <strong class="money">${money(income)}</strong>
-      that is <strong class="money">${money(income * 0.5)}</strong> for needs, <strong class="money">${money(income * 0.3)}</strong> for wants
-      and <strong class="money">${money(income * 0.2)}</strong> for savings. Their plan runs needs at about 56% because rent is high,
-      so wants run lean at 12% and savings hold at 18% — close enough, and honest about the trade-off.</p>
-      <div class="callout"><p>New to budgeting? Start with <strong>one month of tracking only</strong> — no limits, no guilt.
-      Then set the plan from what you actually spent, not what you wish you spent.</p></div>
-    </section>
-
-    <section class="card">
-      <h2>Six habits that keep it working</h2>
-      <ol class="tip-list">
-        ${TIPS.map((t) => `<li><strong>${esc(t.title)}.</strong> ${esc(t.text)}</li>`).join("")}
-      </ol>
-    </section>
-  </div>
-
-  <section class="card" style="margin-top:16px">
-    <div class="card-head"><h2>2026 so far — the honest table</h2><span class="hint">June to November</span></div>
-    <div class="table-wrap">
-    <table>
-      <thead><tr><th>Month</th><th class="num">Income</th><th class="num">Spent</th><th class="num">Saved</th><th class="num">Saved %</th></tr></thead>
-      <tbody>${rows}</tbody>
-      <tfoot><tr><td><strong>Monthly average</strong></td><td class="num money"><strong>${money(6850)}</strong></td><td class="num money"><strong>${money(avgSpent)}</strong></td><td class="num money"><strong>${money(avgSaved)}</strong></td><td class="num"><strong>${pct(avgSaved, 6850)}%</strong></td></tr></tfoot>
-    </table>
-    </div>
-    <p style="margin-top:12px">Across six months the household saved <strong class="money">${money(avgSaved * 6)}</strong> —
-    about <strong>${pct(avgSaved, 6850)}%</strong> of income. The emergency fund, the vacation, the next car and the
-    college fund are all paid from that stream, a little every month, on the <a href="#/goals">Goals page</a>.</p>
-  </section>
-
-  <section class="card" style="margin-top:16px">
-    <h2>Where to start on this site</h2>
-    <p><a href="#/">Dashboard</a> for the month at a glance · <a href="#/planner">Planner</a> to set the plan and test the 50/30/20 split ·
-    <a href="#/expenses">Expenses</a> to see and add every purchase · <a href="#/goals">Goals</a> to fund what matters ·
-    <a href="#/bills">Bills</a> so nothing is ever late.</p>
-    <p class="hint">Everything you change here stays in this browser. The button below restores the original sample data at any time.</p>
-    <div class="btn-row"><button id="reset-all" class="secondary">Reset all sample data</button><span class="hint" id="reset-msg"></span></div>
-  </section>`;
+export function renderPage(route, state, ui) {
+  if (route === "planner") return renderPlanner(state);
+  if (route === "expenses") return renderExpenses(state, ui.filter, ui.query);
+  if (route === "goals") return renderGoals(state);
+  if (route === "bills") return renderBills(state);
+  if (route === "guide") return renderGuide(state);
+  return renderDashboard(state);
 }
 
-export function bindGuide(state, rerender) {
-  const btn = document.getElementById("reset-all");
-  if (btn) btn.addEventListener("click", () => {
-    state.resetAll();
-    document.getElementById("reset-msg").textContent = "Sample data restored.";
-    rerender();
-  });
+export function drawPageCharts(route, state) {
+  if (route === "planner") {
+    const el = document.getElementById("plannerSplit");
+    if (el) {
+      const groups = groupTotals(state);
+      drawSplitBar(el, state.groups.map((g) => ({ value: groups[g.id].budget, color: g.color })));
+    }
+    return;
+  }
+  if (route === "guide") {
+    const el = document.getElementById("guideSplit");
+    if (el) drawSplitBar(el, [
+      { value: 50, color: "#2f7d5b" },
+      { value: 30, color: "#d99a2b" },
+      { value: 20, color: "#3a6ea5" },
+    ]);
+    return;
+  }
+  if (route === "dashboard" || route === "") {
+    const donut = document.getElementById("donutChart");
+    if (donut) {
+      const groups = groupTotals(state);
+      const spent = totalSpent(state);
+      drawDonut(donut, state.groups.map((g) => ({ value: groups[g.id].spent, color: g.color, label: g.label })), "terpakai", fmtShort(spent));
+    }
+    const bars = document.getElementById("trendChart");
+    if (bars) {
+      drawBars(bars, state.history.map((h) => ({ label: h.month.split(" ")[0], a: h.income, b: h.spent })));
+    }
+  }
 }
