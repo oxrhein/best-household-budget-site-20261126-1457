@@ -18,7 +18,6 @@ if (!existsSync(shotsDir)) {
   throw new Error("screenshots/: no such directory: " + shotsDir);
 }
 
-rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
 cpSync(appDir, join(outDir, "app"), { recursive: true });
 cpSync(shotsDir, join(outDir, "screenshots"), { recursive: true });
